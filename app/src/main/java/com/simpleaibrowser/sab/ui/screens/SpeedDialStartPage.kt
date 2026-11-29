@@ -87,6 +87,7 @@ fun SpeedDialStartPage(
     onOpenDownloads: () -> Unit,
     onOpenExtensions: () -> Unit,
     onOpenSettings: () -> Unit,
+    isLiteMode: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val sabColors = LocalSabColors.current
@@ -99,7 +100,9 @@ fun SpeedDialStartPage(
                 if (isPrivate) sabColors.privateSurface else MaterialTheme.colorScheme.background
             )
     ) {
-        if (settings.showWallpaperOnStart && settings.themePreset.isDark && !isPrivate) {
+        // Lite mode (SAB Dashboard) strips the wallpaper: the lite start page renders flat
+        // and fast on low-end devices.
+        if (settings.showWallpaperOnStart && settings.themePreset.isDark && !isPrivate && !isLiteMode) {
             // Coil decodes this off the main thread (memory-cached): the start page composes while
             // the opaque splash overlay is still covering it, so a background decode is invisible
             // and removes a main-thread hitch from the splash animation window.
@@ -463,13 +466,16 @@ fun SpeedDialStartPage(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        StartQuickActionChip(
-                            icon = Icons.Filled.Extension,
-                            label = "Extensions",
-                            accent = MaterialTheme.colorScheme.secondary,
-                            onClick = onOpenExtensions,
-                            modifier = Modifier.weight(1f).testTag("quick_extensions_btn")
-                        )
+                        // Lite mode (SAB Dashboard) hides the Extensions surface entirely.
+                        if (!isLiteMode) {
+                            StartQuickActionChip(
+                                icon = Icons.Filled.Extension,
+                                label = "Extensions",
+                                accent = MaterialTheme.colorScheme.secondary,
+                                onClick = onOpenExtensions,
+                                modifier = Modifier.weight(1f).testTag("quick_extensions_btn")
+                            )
+                        }
                         StartQuickActionChip(
                             icon = Icons.Filled.Download,
                             label = "Downloads",

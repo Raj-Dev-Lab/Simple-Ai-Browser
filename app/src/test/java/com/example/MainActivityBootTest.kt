@@ -51,6 +51,13 @@ class MainActivityBootTest {
     @Test
     fun `full startup reaches interactive state without crashing`() {
         BootGuard.bootPrefs(ApplicationProvider.getApplicationContext()).edit().clear().commit()
+        // v1.7.0: MainActivity redirects launcher-style taps to the Dashboard wizard while
+        // setup is incomplete. Seed completion so THIS test exercises the real browser boot.
+        kotlinx.coroutines.runBlocking {
+            com.simpleaibrowser.sab.data.DashboardPreferences.seedSetupCompleted(
+                ApplicationProvider.getApplicationContext()
+            )
+        }
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 // Force the exact ViewModel construction path the Compose content performs
@@ -100,6 +107,9 @@ class MainActivityBootTest {
     fun `booting the activity resets the boot failure counter via focus`() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         BootGuard.bootPrefs(context).edit().clear().commit()
+        kotlinx.coroutines.runBlocking {
+            com.simpleaibrowser.sab.data.DashboardPreferences.seedSetupCompleted(context)
+        }
         BootGuard.recordBootStart(context)
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { it.window.decorView.hasWindowFocus() /* no-op probe */ }

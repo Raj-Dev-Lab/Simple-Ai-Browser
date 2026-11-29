@@ -131,6 +131,8 @@ fun OperaMenuBottomSheet(
     onAdjustTextZoom: (Int) -> Unit,
     onResetTextZoom: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenDashboard: () -> Unit = {},
+    isLiteMode: Boolean = false,
     onReplaySplash: () -> Unit
 ) {
     val sabColors = LocalSabColors.current
@@ -459,17 +461,27 @@ fun OperaMenuBottomSheet(
                         testTag = "menu_add_home_row"
                     )
                 }
-                val extLabel = when {
-                    extensionUpdatesCount > 0 -> "Extensions ($installedExtensionsCount • $extensionUpdatesCount update)"
-                    installedExtensionsCount > 0 -> "Extensions & Store ($installedExtensionsCount)"
-                    else -> "Extensions & Store"
+                // Lite mode (SAB Dashboard) hides the Extensions surface entirely.
+                if (!isLiteMode) {
+                    val extLabel = when {
+                        extensionUpdatesCount > 0 -> "Extensions ($installedExtensionsCount • $extensionUpdatesCount update)"
+                        installedExtensionsCount > 0 -> "Extensions & Store ($installedExtensionsCount)"
+                        else -> "Extensions & Store"
+                    }
+                    MenuActionRow(
+                        icon = Icons.Filled.Extension,
+                        title = extLabel,
+                        tint = MaterialTheme.colorScheme.secondary,
+                        onClick = onOpenExtensions,
+                        testTag = "menu_extensions_row"
+                    )
                 }
                 MenuActionRow(
-                    icon = Icons.Filled.Extension,
-                    title = extLabel,
-                    tint = MaterialTheme.colorScheme.secondary,
-                    onClick = onOpenExtensions,
-                    testTag = "menu_extensions_row"
+                    icon = Icons.Filled.Tune,
+                    title = "SAB Dashboard",
+                    tint = MaterialTheme.colorScheme.primary,
+                    onClick = onOpenDashboard,
+                    testTag = "menu_dashboard_row"
                 )
                 MenuActionRow(
                     icon = Icons.Filled.Settings,

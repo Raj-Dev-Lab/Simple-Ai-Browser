@@ -27,6 +27,8 @@ import com.simpleaibrowser.sab.core.browser.CookieIsolationMode
 import com.simpleaibrowser.sab.core.browser.DetectedPageMedia
 import com.simpleaibrowser.sab.core.browser.DnsOverHttpsMode
 import com.simpleaibrowser.sab.core.browser.IncognitoShield
+import com.example.DashboardActivity
+import com.simpleaibrowser.sab.core.browser.BrowserMode
 import com.simpleaibrowser.sab.core.browser.SecureRouting
 import com.simpleaibrowser.sab.core.network.PublicProxyRelay
 import com.simpleaibrowser.sab.core.browser.DownloadManagerSettings
@@ -1271,6 +1273,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch { repository.setShowWallpaperOnStart(enabled) }
     }
 
+    /** Lite / Full mode (SAB Dashboard). Live-propagates: the settings collector re-renders UI. */
+    fun setBrowserMode(mode: BrowserMode) {
+        viewModelScope.launch { repository.setBrowserMode(mode) }
+    }
+
     fun setAutoUpdateExtensions(enabled: Boolean) {
         viewModelScope.launch {
             repository.setAutoUpdateExtensions(enabled)
@@ -1828,6 +1835,36 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             runCatching { CrashGuard.clear(appContext) }
             loadDiagnostics()
         }
+    }
+
+    /**
+     * SAB Dashboard "Start in safe mode" (absorbs the removed SabRecoveryActivity semantics
+     * exactly): sticky engine lockout ON, boot counters + safe-mode latch reset, the Secure
+     * Routing prefs file deleted (the only generated startup input for Gecko), crash report
+     * cleared. The next browser launch boots the CompatWebViewEngine fallback cleanly.
+     */
+    fun enterSafeModeNow() {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                BootGuard.setEngineLockout(appContext, true)
+                BootGuard.markInteractive(appContext)
+                SecureRouting.prefsFile(appContext).delete()
+                CrashGuard.clear(appContext)
+            }
+            loadDiagnostics()
+        }
+        showToast("Safe mode armed — next browser start uses the fallback engine")
+    }
+
+    /** Opens the SAB Dashboard from inside the browser (menu / start page gear). */
+    fun openDashboard() {
+        runCatching {
+            appContext.startActivity(
+                Intent(appContext, DashboardActivity::class.java).addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK
+                )
+            )
+        }.onFailure { Log.w("SabViewModel", "Could not open dashboard", it) }
     }
 
     suspend fun crashReportText(): String? = withContext(Dispatchers.IO) {

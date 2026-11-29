@@ -354,6 +354,76 @@ interface SitePermissionDao {
     suspend fun clearAll()
 }
 
+/**
+ * Dashboard vault: passwords and TOTP seeds. Only ciphertext is stored — plaintext secrets
+ * exist exclusively in memory (DashboardViewModel) and are produced on demand via the
+ * injected [com.simpleaibrowser.sab.core.dashboard.VaultCipher] (AndroidKeyStore AES-256-GCM).
+ *
+ * NOTE on schema: every column here is created WITHOUT a DEFAULT clause in MIGRATION_5_6, so
+ * unlike DownloadEntity there are no @ColumnInfo(defaultValue=...) requirements. If you ever
+ * add a column with a DEFAULT clause in a migration, mirror it in the entity (see the
+ * invariant comment on DownloadEntity).
+ */
+@Entity(tableName = "vault_entries")
+data class VaultEntryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val title: String,
+    val username: String,
+    val url: String,
+    val passwordCipher: ByteArray,
+    val notesCipher: ByteArray? = null,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "totp_entries")
+data class TotpEntryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val label: String,
+    val issuer: String,
+    val secretCipher: ByteArray,
+    val algorithm: String,
+    val digits: Int,
+    val period: Int,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Dao
+interface VaultDao {
+    @Query("SELECT * FROM vault_entries ORDER BY updatedAt DESC")
+    fun getAll(): Flow<List<VaultEntryEntity>>
+
+    @Query("SELECT * FROM vault_entries WHERE id = :id")
+    suspend fun getById(id: Long): VaultEntryEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entry: VaultEntryEntity): Long
+
+    @Query("DELETE FROM vault_entries WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    @Query("DELETE FROM vault_entries")
+    suspend fun clearAll()
+}
+
+@Dao
+interface TotpDao {
+    @Query("SELECT * FROM totp_entries ORDER BY createdAt ASC")
+    fun getAll(): Flow<List<TotpEntryEntity>>
+
+    @Query("SELECT * FROM totp_entries WHERE id = :id")
+    suspend fun getById(id: Long): TotpEntryEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entry: TotpEntryEntity): Long
+
+    @Query("DELETE FROM totp_entries WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    @Query("DELETE FROM totp_entries")
+    suspend fun clearAll()
+}
+
 @Database(
     entities = [
         SpeedDialEntity::class,
@@ -363,9 +433,11 @@ interface SitePermissionDao {
         SavedTabEntity::class,
         SavedIslandEntity::class,
         ExtensionRecordEntity::class,
-        SitePermissionEntity::class
+        SitePermissionEntity::class,
+        VaultEntryEntity::class,
+        TotpEntryEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class SabDatabase : RoomDatabase() {
@@ -376,6 +448,8 @@ abstract class SabDatabase : RoomDatabase() {
     abstract fun sessionSnapshotDao(): SessionSnapshotDao
     abstract fun extensionRecordDao(): ExtensionRecordDao
     abstract fun sitePermissionDao(): SitePermissionDao
+    abstract fun vaultDao(): VaultDao
+    abstract fun totpDao(): TotpDao
 
     companion object {
         /** Production database file name (Room storage, app-private). */
@@ -500,6 +574,43 @@ abstract class SabDatabase : RoomDatabase() {
         }
 
         /**
+         * v5 -> v6: dashboard vault (passwords + TOTP seeds). New tables only — v5 tables are
+         * untouched, so no existing user data can be affected by this migration.
+         */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `vault_entries` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `username` TEXT NOT NULL,
+                        `url` TEXT NOT NULL,
+                        `passwordCipher` BLOB NOT NULL,
+                        `notesCipher` BLOB,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `totp_entries` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `label` TEXT NOT NULL,
+                        `issuer` TEXT NOT NULL,
+                        `secretCipher` BLOB NOT NULL,
+                        `algorithm` TEXT NOT NULL,
+                        `digits` INTEGER NOT NULL,
+                        `period` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
+        /**
          * Builds a Room database with the production configuration (all migrations + the
          * destructive last-resort net). Single entry point so tests can exercise the exact
          * production upgrade path on an isolated file (DatabaseUpgradeTest) without the
@@ -511,7 +622,7 @@ abstract class SabDatabase : RoomDatabase() {
                 SabDatabase::class.java,
                 name
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 // Last-resort net: if a future upgrade path is ever missing or a schema is
                 // damaged beyond repair, rebuild the database instead of crashing on every
                 // launch. Normal upgrades go through the real migrations above and keep

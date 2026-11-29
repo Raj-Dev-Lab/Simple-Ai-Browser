@@ -17,8 +17,8 @@ android {
     applicationId = "com.simpleaibrowser.sab"
     minSdk = 29
     targetSdk = 36
-    versionCode = 13
-    versionName = "1.6.3"
+    versionCode = 14
+    versionName = "1.7.0"
 
     ndk {
       abiFilters += listOf("arm64-v8a", "x86_64")
@@ -207,6 +207,8 @@ dependencies {
   implementation(libs.mozilla.geckoview)
   // QR code generation for "Share page as QR"
   implementation(libs.zxing.core)
+  // Biometric unlock for the SAB Dashboard lock (PIN is the fallback path)
+  implementation(libs.androidx.biometric)
   // implementation(libs.converter.moshi)
   // implementation(libs.firebase.ai)
   // implementation(libs.firebase.firestore)

@@ -12,6 +12,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.simpleaibrowser.sab.core.browser.AddressBarPosition
+import com.simpleaibrowser.sab.core.browser.BrowserMode
 import com.simpleaibrowser.sab.core.browser.CookieIsolationMode
 import com.simpleaibrowser.sab.core.browser.DnsOverHttpsMode
 import com.simpleaibrowser.sab.core.browser.DownloadManagerSettings
@@ -66,6 +67,7 @@ data class BrowserSettings(
     val routingMode: SecureRouting.RoutingMode = SecureRouting.RoutingMode.OFF,
     val routingSocksHost: String = SecureRouting.DEFAULT_TOR_HOST,
     val routingSocksPort: Int = SecureRouting.DEFAULT_TOR_PORT,
+    val browserMode: BrowserMode = BrowserMode.FULL,
     val downloadSettings: DownloadManagerSettings = DownloadManagerSettings()
 ) {
     fun toPrivacyConfig(): PrivacyConfig = PrivacyConfig(
@@ -142,6 +144,9 @@ class BrowserPreferences(private val context: Context) {
         val ROUTING_MODE = stringPreferencesKey("routing_mode")
         val ROUTING_SOCKS_HOST = stringPreferencesKey("routing_socks_host")
         val ROUTING_SOCKS_PORT = intPreferencesKey("routing_socks_port")
+
+        // SAB Dashboard: Lite / Full browser mode
+        val BROWSER_MODE = stringPreferencesKey("browser_mode")
     }
 
     val settingsFlow: Flow<BrowserSettings> = context.sabDataStore.data
@@ -182,6 +187,7 @@ class BrowserPreferences(private val context: Context) {
                 routingMode = SecureRouting.RoutingMode.fromId(prefs[Keys.ROUTING_MODE] ?: SecureRouting.RoutingMode.OFF.id),
                 routingSocksHost = prefs[Keys.ROUTING_SOCKS_HOST] ?: SecureRouting.DEFAULT_TOR_HOST,
                 routingSocksPort = (prefs[Keys.ROUTING_SOCKS_PORT] ?: SecureRouting.DEFAULT_TOR_PORT).coerceIn(1, 65535),
+                browserMode = BrowserMode.fromId(prefs[Keys.BROWSER_MODE] ?: BrowserMode.FULL.id),
                 httpsOnlyEnabled = prefs[Keys.HTTPS_ONLY] ?: true,
                 forceDarkDefault = prefs[Keys.FORCE_DARK] ?: false,
                 searchEngine = SearchEngine.fromId(prefs[Keys.SEARCH_ENGINE] ?: SearchEngine.DUCKDUCKGO.id),
@@ -338,6 +344,11 @@ class BrowserPreferences(private val context: Context) {
 
     suspend fun setLastExtensionUpdateCheckAt(timestamp: Long) {
         context.sabDataStore.edit { it[Keys.LAST_EXTENSION_CHECK] = timestamp }
+    }
+
+    /** Lite / Full browser mode (SAB Dashboard). Live-applied via the settings StateFlow. */
+    suspend fun setBrowserMode(mode: BrowserMode) {
+        context.sabDataStore.edit { it[Keys.BROWSER_MODE] = mode.id }
     }
 
     suspend fun updateDownloadSettings(transform: (DownloadManagerSettings) -> DownloadManagerSettings) {

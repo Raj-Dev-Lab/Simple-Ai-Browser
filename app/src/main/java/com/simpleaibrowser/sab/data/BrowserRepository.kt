@@ -1,6 +1,7 @@
 package com.simpleaibrowser.sab.data
 
 import com.simpleaibrowser.sab.core.browser.AddressBarPosition
+import com.simpleaibrowser.sab.core.browser.BrowserMode
 import com.simpleaibrowser.sab.core.browser.CookieIsolationMode
 import com.simpleaibrowser.sab.core.browser.DnsOverHttpsMode
 import com.simpleaibrowser.sab.core.browser.DownloadManagerSettings
@@ -388,6 +389,9 @@ class BrowserRepository(
     suspend fun setRestoreTabsOnStart(enabled: Boolean) = preferences.setRestoreTabsOnStart(enabled)
     suspend fun setDefaultTextZoom(percent: Int) = preferences.setDefaultTextZoom(percent)
     suspend fun setShowWallpaperOnStart(enabled: Boolean) = preferences.setShowWallpaperOnStart(enabled)
+
+    /** Lite / Full browser mode (SAB Dashboard, v1.7.0). */
+    suspend fun setBrowserMode(mode: BrowserMode) = preferences.setBrowserMode(mode)
     suspend fun setAutoUpdateExtensions(enabled: Boolean) = preferences.setAutoUpdateExtensions(enabled)
     suspend fun setLastExtensionUpdateCheckAt(timestamp: Long) = preferences.setLastExtensionUpdateCheckAt(timestamp)
     suspend fun updateDownloadSettings(transform: (DownloadManagerSettings) -> DownloadManagerSettings) =

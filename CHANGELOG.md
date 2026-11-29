@@ -3,6 +3,47 @@
 All notable changes to **Simple AI Browser (SAB)** are documented in this file.  
 This project adheres to [Semantic Versioning](https://semver.org/) and [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.7.0] - 2026-11-29
+
+### Added — SAB Dashboard (the Recovery icon becomes the control center)
+- **SAB Dashboard**: a second launcher icon (replacing the old "SAB Recovery" icon) that opens a
+  Compose-based control center in the same process as the browser — settings edited here are
+  applied to the running browser instantly through the shared DataStore.
+- **First-run setup wizard**: fresh installs land in the dashboard (theme pick with live swatches,
+  Lite/Full mode choice, quick tweaks, optional dashboard PIN) and "Save and Launch" opens the
+  browser. Every later launcher tap opens the browser directly. External links always open the
+  browser, onboarding or not.
+- **Two browser modes**: **Lite** (no wallpaper, no extension UI, lean start page — for low-end
+  devices) and **Full** (everything). Switchable from the dashboard or the browser menu; the mode
+  slims UI surfaces only — the GeckoView engine is never hot-swapped.
+- **Password manager**: encrypted vault (Room v6 + AndroidKeyStore AES-256-GCM, key never
+  leaves secure hardware), search, add/edit/delete, password generator, strength meter,
+  copy-to-clipboard with automatic 60-second clear.
+- **Built-in authenticator (TOTP)**: RFC 6238 (SHA-1/256/512, 6–8 digits, 30/60s), otpauth://
+  URI import or manual Base32 entry, live codes with countdown, secrets encrypted like passwords.
+- **Dashboard lock**: PBKDF2-SHA256 PIN (4–16 digits) with attempt-rate limiting (5 wrong tries
+  → 30 s cooldown), optional biometric unlock (androidx.biometric), auto-lock after 2 minutes in
+  background, vault plaintext wiped from memory on lock.
+- **Diagnostics & Repair** (absorbs the removed Recovery screen): engine/boot status, last crash
+  report, share report, one-tap safe mode (arms the fallback engine), re-enable GeckoView, clear
+  diagnostics.
+
+### Changed
+- Start-page gear and the browser menu's new "SAB Dashboard" row open the dashboard; the
+  in-browser Settings overlay remains available from the browser menu.
+- Room database upgraded v5 → v6 (`MIGRATION_5_6`: new `vault_entries` / `totp_entries` tables
+  only — existing data untouched).
+- The dashboard embeds the browser's own Settings screen (single source of truth — no forked
+  settings logic).
+
+### Removed
+- **SabRecoveryActivity** (the old "SAB Recovery" icon and screen). All of its functions live in
+  Dashboard → Diagnostics with the same semantics (safe-mode arming, crash report, counters).
+
+### Fixed
+- First-run redirects no longer count as browser boots in BootGuard (they previously would have
+  poisoned the crash-loop ladder with phantom failures).
+
 ## [1.6.3] - 2026-11-29
 
 ### Fixed

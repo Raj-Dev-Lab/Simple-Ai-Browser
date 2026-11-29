@@ -25,13 +25,18 @@
         android:usesCleartextTraffic="true"
         android:hardwareAccelerated="true"
         android:theme="@style/Theme.SabBrowser">
-        <!-- Recovery launcher: second home-screen icon, plain Views only, no engine/VM/Compose.
-             Opens even when the main app crashes on every launch; exposes the crash report and
-             one-tap safe mode. -->
+        <!-- SAB Dashboard: second home-screen icon (replaces the old SAB Recovery icon).
+             Compose UI + its own BrowserViewModel instance — shares the process, engine and
+             DataStore with the browser, so settings edited here propagate live. First-run
+             setup wizard, password vault, TOTP authenticator, dashboard lock, diagnostics. -->
         <activity
-            android:name=".SabRecoveryActivity"
+            android:name=".DashboardActivity"
             android:exported="true"
-            android:label="SAB Recovery">
+            android:label="SAB Dashboard"
+            android:launchMode="singleTask"
+            android:configChanges="keyboard|keyboardHidden|mcc|mnc|orientation|screenSize|locale|layoutDirection|smallestScreenSize|screenLayout|uiMode"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.SabBrowser">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

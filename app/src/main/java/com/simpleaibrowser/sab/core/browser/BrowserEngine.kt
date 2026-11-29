@@ -121,6 +121,28 @@ enum class IslandColor(val id: String, val hex: Long) {
     }
 }
 
+/**
+ * SAB browser modes (SAB Dashboard, v1.7.0). The mode slims the browser UI surface; it never
+ * changes the rendering engine — the engine is selected once at startup by BrowserEngineFactory
+ * and swapping Gecko/WebView at runtime is not supported.
+ */
+enum class BrowserMode(val id: String, val displayName: String, val description: String) {
+    LITE(
+        id = "lite",
+        displayName = "Lite",
+        description = "Clean browsing: no wallpaper, no extension UI, no read-aloud. Fastest on low-end devices."
+    ),
+    FULL(
+        id = "full",
+        displayName = "Full",
+        description = "Everything SAB offers: extensions, read-aloud, wallpaper, the complete toolbar set."
+    );
+
+    companion object {
+        fun fromId(id: String): BrowserMode = entries.firstOrNull { it.id == id } ?: FULL
+    }
+}
+
 data class TabIsland(
     val id: String,
     val name: String,

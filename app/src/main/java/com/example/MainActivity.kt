@@ -9,6 +9,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import com.simpleaibrowser.sab.core.browser.BootGuard
+import com.simpleaibrowser.sab.data.DashboardPreferences
 import com.simpleaibrowser.sab.downloads.SabDownloadService
 import com.simpleaibrowser.sab.ui.SabBrowserApp
 import com.simpleaibrowser.sab.ui.viewmodel.BrowserOverlay
@@ -20,6 +21,25 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // First-run gate (v1.7.0 SAB Dashboard): a plain launcher-style tap while setup is
+        // incomplete opens the Dashboard setup wizard instead of the browser. External VIEW
+        // intents and download shortcuts always reach the browser directly — opening a link
+        // must never be blocked by onboarding. When redirecting we deliberately SKIP
+        // BootGuard.recordBootStart: the browser never booted, and counting this launch as a
+        // failed boot would poison the crash-loop ladder with phantom failures.
+        val incomingUrl = consumeIncomingUrl(intent)
+        val isContentIntent = incomingUrl != null ||
+            intent?.getBooleanExtra(SabDownloadService.EXTRA_OPEN_DOWNLOADS, false) == true
+        if (!DashboardPreferences.isSetupCompletedBlocking(this) && !isContentIntent) {
+            startActivity(
+                Intent(this, DashboardActivity::class.java)
+                    .putExtra(DashboardActivity.EXTRA_FIRST_RUN, true)
+            )
+            finish()
+            return
+        }
+
         // BootGuard: count this boot BEFORE the ViewModel (and thus the engine) is created.
         // If the process dies before focus is ever gained, the counter persists and the next
         // launch enters safe mode (removes the Secure Routing prefs file) to break the loop.
@@ -32,7 +52,6 @@ class MainActivity : ComponentActivity() {
         if (consumeOpenDownloadsExtra(intent)) {
             browserViewModel.openOverlay(BrowserOverlay.DownloadManager())
         }
-        val incomingUrl = consumeIncomingUrl(intent)
 
         setContent {
             SabBrowserApp(

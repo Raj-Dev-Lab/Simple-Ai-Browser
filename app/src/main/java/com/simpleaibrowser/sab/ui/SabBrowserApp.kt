@@ -54,6 +54,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.simpleaibrowser.sab.core.browser.AddressBarPosition
+import com.simpleaibrowser.sab.core.browser.BrowserMode
 import com.simpleaibrowser.sab.core.browser.DetectedPageMedia
 import com.simpleaibrowser.sab.core.browser.DownloadKind
 import com.simpleaibrowser.sab.core.browser.DownloadTaskStatus
@@ -381,7 +382,10 @@ fun SabBrowserApp(
                             onOpenHistory = { viewModel.openOverlay(BrowserOverlay.Library(LibraryTab.HISTORY)) },
                             onOpenDownloads = { viewModel.openOverlay(BrowserOverlay.DownloadManager()) },
                             onOpenExtensions = { viewModel.openOverlay(BrowserOverlay.Extensions(ExtensionsTab.AMO)) },
-                            onOpenSettings = { viewModel.openOverlay(BrowserOverlay.Settings) }
+                            // v1.7.0: the start-page gear opens the SAB Dashboard (settings live
+                            // there now; the in-browser Settings overlay stays on the menu).
+                            onOpenSettings = { viewModel.openDashboard() },
+                            isLiteMode = settings.browserMode == BrowserMode.LITE
                         )
                     }
                 }
@@ -523,6 +527,8 @@ fun SabBrowserApp(
                         onAdjustTextZoom = { delta -> viewModel.adjustActiveTabTextZoom(delta) },
                         onResetTextZoom = { viewModel.resetActiveTabTextZoom() },
                         onOpenSettings = { viewModel.openOverlay(BrowserOverlay.Settings) },
+                        onOpenDashboard = { viewModel.openDashboard() },
+                        isLiteMode = settings.browserMode == BrowserMode.LITE,
                         onReplaySplash = { viewModel.replaySplash() }
                     )
                 }

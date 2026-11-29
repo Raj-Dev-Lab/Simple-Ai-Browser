@@ -92,7 +92,8 @@ class RoomMigrationAndRepoTest {
                 SabDatabase.MIGRATION_1_2,
                 SabDatabase.MIGRATION_2_3,
                 SabDatabase.MIGRATION_3_4,
-                SabDatabase.MIGRATION_4_5
+                SabDatabase.MIGRATION_4_5,
+                SabDatabase.MIGRATION_5_6
             )
             .allowMainThreadQueries()
             .build()

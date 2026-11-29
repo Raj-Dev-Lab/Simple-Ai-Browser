@@ -1,28 +1,35 @@
 package com.example
 
 import android.content.Context
-import android.view.View
-import android.view.ViewGroup
-import android.widget.Button
-import android.widget.TextView
-import androidx.test.core.app.ActivityScenario
+import android.os.Looper
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.simpleaibrowser.sab.core.browser.BootGuard
 import com.simpleaibrowser.sab.core.browser.CrashGuard
 import com.simpleaibrowser.sab.core.browser.SecureRouting
+import com.simpleaibrowser.sab.data.DashboardPreferences
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
 /**
  * Two-stage escalation ladder: first crash loop -> safe mode (delete routing prefs file);
  * second crash loop -> sticky engine lockout (factory falls back to WebView engine).
- * Also covers the recovery launcher (SabRecoveryActivity) end-to-end.
+ * The recovery surface is now the SAB Dashboard's Diagnostics pane (the old SabRecoveryActivity
+ * was removed in v1.7.0) — covered end-to-end below, including the safe-mode button that
+ * arms the engine lockout.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -30,28 +37,42 @@ class CrashAndBootGuardEscalationTest {
 
     private lateinit var context: Context
 
+    @get:Rule
+    val composeRule = createAndroidComposeRule<DashboardActivity>()
+
+    // Robolectric-only Compose artifacts (frame-clock OOM under the fake Choreographer) are
+    // swallowed by the worker's default handler; record everything so a REAL dashboard crash
+    // still fails the test (same environmental filter as MainActivityBootTest).
+    private val uncaught = mutableListOf<Throwable>()
+    private var previousHandler: Thread.UncaughtExceptionHandler? = null
+
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
         BootGuard.bootPrefs(context).edit().clear().commit()
         SecureRouting.prefsFile(context).delete()
         CrashGuard.clear(context)
-        Thread.setDefaultUncaughtExceptionHandler(null)
+        previousHandler = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { _, e -> uncaught.add(e) }
+    }
+
+    private fun realCrashMessages(): List<String> =
+        uncaught.filter { !it.stackTraceToString().contains("MonotonicFrameClock") }
+            .map { "${it.javaClass.simpleName}: ${it.message}" }
+
+    /** Polls a condition while pumping Robolectric's main looper (compose tests idle it). */
+    private fun awaitCondition(message: String, timeoutMs: Long = 10_000, condition: () -> Boolean) {
+        val start = System.currentTimeMillis()
+        while (!condition() && System.currentTimeMillis() - start < timeoutMs) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(50)
+        }
+        assertTrue("$message (uncaught: ${realCrashMessages()})", condition())
     }
 
     private fun failBootTwice() {
         BootGuard.recordBootStart(context)
         BootGuard.recordBootStart(context)
-    }
-
-    private fun allTexts(root: View): String {
-        val sb = StringBuilder()
-        fun collect(v: View) {
-            if (v is TextView) sb.append(v.text).append('\n')
-            if (v is ViewGroup) for (i in 0 until v.childCount) collect(v.getChildAt(i))
-        }
-        collect(root)
-        return sb.toString()
     }
 
     @Test
@@ -87,53 +108,46 @@ class CrashAndBootGuardEscalationTest {
         BootGuard.markInteractive(context)
         assertTrue(BootGuard.isEngineLockout(context))
 
-        // Explicit re-enable (Settings → Diagnostics) clears it.
+        // Explicit re-enable (Dashboard → Diagnostics) clears it.
         BootGuard.setEngineLockout(context, false)
         assertFalse(BootGuard.isEngineLockout(context))
     }
 
     @Test
-    fun `recovery activity shows status, records crash, and safe-mode button locks out the engine`() {
-        // 1. Fresh recovery screen: no crash recorded yet.
-        ActivityScenario.launch(SabRecoveryActivity::class.java).use { scenario ->
-            scenario.onActivity { activity ->
-                val content = allTexts(activity.window.decorView)
-                assertTrue(content.contains("SAB Recovery"))
-                assertTrue(content.contains("No crash has been recorded"))
-            }
-        }
-
-        // 2. A crash happens (the handler the recovery path relies on):
+    fun `dashboard diagnostics shows status, records crash, and safe-mode button locks out the engine`() {
+        runBlocking { DashboardPreferences.seedSetupCompleted(context) }
         CrashGuard.install(context)
+
+        // 1. Fresh dashboard → Diagnostics pane: no crash recorded yet.
+        composeRule.waitUntil(15_000) {
+            composeRule.onAllNodesWithText("Diagnostics").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Diagnostics").performClick()
+        composeRule.waitUntil(15_000) {
+            composeRule.onAllNodesWithText("STATUS").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("No crash has been recorded").assertExists()
+
+        // 2. A crash happens (the handler the diagnostics path relies on):
         Thread.getDefaultUncaughtExceptionHandler()!!
             .uncaughtException(Thread.currentThread(), RuntimeException("boot exploded"))
         assertEquals(1, BootGuard.getBootFailures(context))
 
-        // 3. Reopen recovery: the report text must now be visible in the UI.
-        ActivityScenario.launch(SabRecoveryActivity::class.java).use { scenario ->
-            scenario.onActivity { activity ->
-                assertTrue(allTexts(activity.window.decorView).contains("boot exploded"))
-            }
+        // 3. Re-enter the pane (diagnostics load on pane entry): the report must be visible.
+        composeRule.onNodeWithContentDescription("Back").performClick()
+        composeRule.waitUntil(15_000) {
+            composeRule.onAllNodesWithText("Diagnostics").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Diagnostics").performClick()
+        composeRule.waitUntil(15_000) {
+            composeRule.onAllNodesWithText("boot exploded").fetchSemanticsNodes().isNotEmpty()
         }
 
         // 4. Tap "Start in safe mode": engine lockout ON, routing prefs gone, counter reset.
-        ActivityScenario.launch(SabRecoveryActivity::class.java).use { scenario ->
-            scenario.onActivity { activity ->
-                var clicked = false
-                fun clickSafeMode(v: View) {
-                    if (v is Button && v.text.contains("safe mode")) {
-                        v.performClick()
-                        clicked = true
-                    }
-                    if (v is ViewGroup) for (i in 0 until v.childCount) clickSafeMode(v.getChildAt(i))
-                }
-                clickSafeMode(activity.window.decorView)
-                assertTrue("safe mode button must exist", clicked)
-            }
-        }
-        assertTrue(BootGuard.isEngineLockout(context))
+        composeRule.onNodeWithText("Start in safe mode (fallback engine)").performClick()
+        awaitCondition("engine lockout must be armed") { BootGuard.isEngineLockout(context) }
         assertFalse(SecureRouting.prefsFile(context).exists())
-        assertEquals(0, BootGuard.getBootFailures(context))
+        awaitCondition("boot failure counter must be reset") { BootGuard.getBootFailures(context) == 0 }
         // Safe mode intentionally clears diagnostics as part of recovery — the crash report
         // was already verified visible on screen in step 3 above.
     }

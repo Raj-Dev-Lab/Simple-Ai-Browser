@@ -90,12 +90,12 @@ class DatabaseUpgradeTest {
         raw.version = 3
         raw.close()
 
-        // --- Open with the production builder: migrations 1→2→3→4→5 must validate. ---
+        // --- Open with the production builder: migrations 1→2→3→4→5→6 must validate. ---
         // Before the defaultValue fix this line threw
         // "IllegalStateException: Migration didn't properly handle downloads".
         val db = SabDatabase.build(context, testDbName)
         val conn = db.openHelper.writableDatabase
-        assertEquals(5, conn.version)
+        assertEquals(6, conn.version)
 
         // User data preserved by the migrations.
         conn.query("SELECT title, url FROM bookmarks").use { c ->
