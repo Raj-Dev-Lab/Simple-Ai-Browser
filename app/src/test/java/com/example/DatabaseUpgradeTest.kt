@@ -32,7 +32,11 @@ class DatabaseUpgradeTest {
     @Test
     fun `upgrade from v1_3 database opens cleanly and preserves user data`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val dbFile = File(context.getDatabasePath("sab_browser.db").absolutePath)
+        // Isolated file + SabDatabase.build(): the upgrade path must be exercised on THIS
+        // legacy file, not on the process-wide singleton (other tests may have opened the
+        // production database first, which would make this test order-dependent).
+        val testDbName = "sab_upgrade_test.db"
+        val dbFile = File(context.getDatabasePath(testDbName).absolutePath)
         dbFile.parentFile?.mkdirs()
         dbFile.delete()
 
@@ -89,7 +93,7 @@ class DatabaseUpgradeTest {
         // --- Open with the production builder: migrations 1→2→3→4→5 must validate. ---
         // Before the defaultValue fix this line threw
         // "IllegalStateException: Migration didn't properly handle downloads".
-        val db = SabDatabase.getInstance(context)
+        val db = SabDatabase.build(context, testDbName)
         val conn = db.openHelper.writableDatabase
         assertEquals(5, conn.version)
 

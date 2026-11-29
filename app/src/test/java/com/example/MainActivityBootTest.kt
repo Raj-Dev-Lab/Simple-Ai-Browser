@@ -1,12 +1,16 @@
 package com.example
 
 import android.view.View
+import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import com.simpleaibrowser.sab.core.browser.BootGuard
+import com.simpleaibrowser.sab.ui.viewmodel.BrowserViewModel
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -22,17 +26,66 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 class MainActivityBootTest {
 
+    private val uncaught = mutableListOf<Throwable>()
+    private var previousHandler: Thread.UncaughtExceptionHandler? = null
+
+    @Before
+    fun installRecordingHandler() {
+        // Coroutine exceptions during startup are delivered to the thread's uncaught
+        // handler (on device this is what produced the v1.6.0–v1.6.2 startup crash report);
+        // a bare JVM test would otherwise swallow them. Construction-order safety — the
+        // device-faithful synchronous path — is covered by BrowserViewModelConstructionTest
+        // with an unconfined Main; THIS test must not use it: unconfined continuations
+        // resume on worker threads, which makes CompatWebViewEngine observer removals fail
+        // ("must be called on the main thread") and leak observers to an OOM — artifacts
+        // impossible on a device where every lifecycle call runs on the real main looper.
+        previousHandler = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { _, e -> uncaught.add(e) }
+    }
+
+    @After
+    fun restoreHandler() {
+        Thread.setDefaultUncaughtExceptionHandler(previousHandler)
+    }
+
     @Test
     fun `full startup reaches interactive state without crashing`() {
         BootGuard.bootPrefs(ApplicationProvider.getApplicationContext()).edit().clear().commit()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
+                // Force the exact ViewModel construction path the Compose content performs
+                // (lazy by viewModels() must be resolved, not skipped by a vacuous compose).
+                ViewModelProvider(activity)[BrowserViewModel::class.java]
                 // The activity must be alive and rooted with composed content.
                 assertTrue(!activity.isFinishing)
                 assertTrue(!activity.isDestroyed)
                 assertEquals(View.VISIBLE, activity.window.decorView.visibility)
             }
         }
+        // Two exception families are ROBOLECTRIC-ONLY environment artifacts, not device
+        // behavior, and are tolerated here (still recorded for debugging):
+        // 1. "WebView cannot be initialized on a thread that has no Looper" — with an
+        //    unconfined test Main, hydration continuations resume on worker threads where
+        //    android.webkit.WebView refuses to initialize; on a device the Gecko engine is
+        //    used and the CompatWebViewEngine fallback always runs WebView on the main
+        //    looper. This crash class is what safe-mode engine lockout protects on device.
+        // 2. "removeObserver must be called on the main thread" — LifecycleObserver
+        //    teardown from those same worker-thread continuations.
+        // Everything else — including any NullPointerException from ViewModel construction —
+        // fails the boot test.
+        val environmental = uncaught.filter {
+            (it is RuntimeException &&
+                it.message?.contains("WebView cannot be initialized") == true) ||
+                (it is IllegalStateException &&
+                    it.message?.contains("removeObserver must be called on the main thread") == true)
+        }
+        val realCrashes = uncaught.filterNot { environmental.contains(it) }
+        assertTrue(
+            "Startup leaked crashes: " + realCrashes.joinToString {
+                "${it.javaClass.simpleName}: ${it.message ?: ""}\n${it.stackTraceToString().take(1200)}"
+            },
+            realCrashes.isEmpty()
+        )
     }
 
     @Test

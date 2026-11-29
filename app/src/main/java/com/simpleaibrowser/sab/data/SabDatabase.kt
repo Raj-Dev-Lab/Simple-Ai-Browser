@@ -378,6 +378,9 @@ abstract class SabDatabase : RoomDatabase() {
     abstract fun sitePermissionDao(): SitePermissionDao
 
     companion object {
+        /** Production database file name (Room storage, app-private). */
+        const val DATABASE_NAME = "sab_browser.db"
+
         @Volatile
         private var instance: SabDatabase? = null
 
@@ -496,21 +499,29 @@ abstract class SabDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Builds a Room database with the production configuration (all migrations + the
+         * destructive last-resort net). Single entry point so tests can exercise the exact
+         * production upgrade path on an isolated file (DatabaseUpgradeTest) without the
+         * process-wide singleton returning a different, already-open instance.
+         */
+        fun build(context: Context, name: String = DATABASE_NAME): SabDatabase =
+            Room.databaseBuilder(
+                context.applicationContext,
+                SabDatabase::class.java,
+                name
+            )
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                // Last-resort net: if a future upgrade path is ever missing or a schema is
+                // damaged beyond repair, rebuild the database instead of crashing on every
+                // launch. Normal upgrades go through the real migrations above and keep
+                // all data; only an unmatched path (or an unrecoverable schema) is reset.
+                .fallbackToDestructiveMigration(dropAllTables = true)
+                .build()
+
         fun getInstance(context: Context): SabDatabase {
             return instance ?: synchronized(this) {
-                instance ?: Room.databaseBuilder(
-                    context.applicationContext,
-                    SabDatabase::class.java,
-                    "sab_browser.db"
-                )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
-                    // Last-resort net: if a future upgrade path is ever missing or a schema is
-                    // damaged beyond repair, rebuild the database instead of crashing on every
-                    // launch. Normal upgrades go through the real migrations above and keep
-                    // all data; only an unmatched path (or an unrecoverable schema) is reset.
-                    .fallbackToDestructiveMigration(dropAllTables = true)
-                    .build()
-                    .also { instance = it }
+                instance ?: build(context).also { instance = it }
             }
         }
     }

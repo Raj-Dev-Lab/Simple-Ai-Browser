@@ -3,6 +3,22 @@
 All notable changes to **Simple AI Browser (SAB)** are documented in this file.  
 This project adheres to [Semantic Versioning](https://semver.org/) and [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.6.3] - 2026-11-29
+
+### Fixed
+- **THE startup NPE that crashed every real device since v1.6.0** (crash report 2026-11-29, pasted by the user):
+  `NullPointerException: MutableStateFlow.setValue on a null object reference` at `BrowserViewModel.handleIncognitoShield` (kt:1552), reached during `BrowserViewModel.<init>` via the `activeSession` collector.
+  Root cause: androidx `viewModelScope` runs on `Dispatchers.Main.immediate` — on a real Android main thread the `init{}` collectors execute synchronously inside kotlinx-coroutines' unconfined event loop while the constructor is still running. The Incognito Auto-Shield state (`_incognitoShield` and friends) was declared ~1,200 lines BELOW the `init` block, so its backing field was still null when the collector wrote to it. The exception is delivered to the thread's UncaughtExceptionHandler, which on Android kills the process with the full captured stack — exactly the crash report. CI never caught it because Robolectric's plain Main queues collectors instead of running them synchronously, and the old boot test never actually constructed the ViewModel (Compose composition did not run in Robolectric).
+  - Shield/routing/relay state cluster moved BEFORE `init{}` with a warning comment.
+  - All `init{}` launches now use `Dispatchers.Main` (always dispatches — construction-order mistakes can no longer crash startup, defense in depth).
+  - Session collector wrapped in `runCatching` (parity with the settings collector).
+- **Test-isolation bug exposed by the new regression test**: `DatabaseUpgradeTest` depended on being the first test to open `SabDatabase.getInstance` (alphabetical class order). Extracted `SabDatabase.build(context, name)` — the production builder config unchanged — and the migration test now exercises an isolated `sab_upgrade_test.db` file.
+- **MainActivityBootTest was vacuous**: it never constructed the ViewModel. Now forces `ViewModelProvider(activity)[BrowserViewModel]` and fails on any startup crash captured by a recording UncaughtExceptionHandler (the same handler class that produced the device crash report).
+
+### Added
+- **BrowserViewModelConstructionTest** — the device-faithful regression test: installs `UnconfinedTestDispatcher` as Main (reproducing the device's synchronous construction), records uncaught exceptions, and fails on the exact v1.6.0–v1.6.2 NPE. Proven RED on the released v1.6.2 code before the fix and GREEN after.
+- **Hermetic Robolectric runs**: Maven Central 429-rate-limits the android-all SDK jars; when `SAB_ROBOLECTIC_OFFLINE_DIR` points at a local directory containing `android-all-instrumented-*.jar`, Robolectric resolves it from disk (unset on CI → no change). Test workers get a 1g heap for the full-boot tests.
+
 ## [1.6.2] - 2026-11-28
 
 ### Fixed

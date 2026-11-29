@@ -328,11 +328,33 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         initialValue = emptyList()
     )
 
+    // --- Incognito Auto-Shield + Secure Routing + Public Proxy Relay ---
+    // CRITICAL: these state properties MUST be declared before init{}. viewModelScope runs
+    // on Dispatchers.Main.immediate — on the Android main thread the init{} collectors
+    // execute synchronously during construction (inside the unconfined event loop), and a
+    // property declared after init{} still has a null backing field there. v1.6.0–v1.6.2
+    // crashed on every device launch exactly this way (NPE writing _incognitoShield at
+    // construction time); BrowserViewModelConstructionTest reproduces it.
+
+    @Volatile
+    private var lastBrowserSettings: BrowserSettings? = null
+
+    private val _incognitoShield = MutableStateFlow<IncognitoShield.ShieldPhase>(IncognitoShield.ShieldPhase.Idle)
+    val incognitoShieldState: StateFlow<IncognitoShield.ShieldPhase> = _incognitoShield.asStateFlow()
+
+    @Volatile
+    private var lastShieldedPrivateMode: Boolean? = null
+
+    @Volatile
+    private var cachedShieldWinner: IncognitoShield.BenchmarkWinner? = null
+
+    private var shieldJob: Job? = null
+
     init {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.Main) {
             repository.seedDefaultSpeedDialsIfEmpty()
         }
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.Main) {
             runCatching {
                 settings.collect { pref ->
                     lastBrowserSettings = pref
@@ -346,7 +368,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
         // Site permission memory: restore persisted decisions and keep the Room table in sync
         // whenever the engine layer records a new "don't ask again" choice.
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.Main) {
             SitePermissionStore.setPersistenceHooks(
                 saver = { item ->
                     viewModelScope.launch {
@@ -373,23 +395,25 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 )
             }
         }
-        viewModelScope.launch {
-            activeSession.collect { session ->
-                engine.setActiveSession(session)
-                handleIncognitoShield(session?.isPrivate == true)
-            }
+        viewModelScope.launch(Dispatchers.Main) {
+            runCatching {
+                activeSession.collect { session ->
+                    engine.setActiveSession(session)
+                    handleIncognitoShield(session?.isPrivate == true)
+                }
+            }.onFailure { Log.e("SabViewModel", "Session collector failed", it) }
         }
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.Main) {
             trackerFlushSignal
                 .debounce(1_500L)
                 .collect {
                     flushPendingTrackers()
                 }
         }
-        hydrationJob = viewModelScope.launch {
+        hydrationJob = viewModelScope.launch(Dispatchers.Main) {
             hydratePreviousSessionOrCreateFresh()
         }
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.Main) {
             hydrationJob.join()
             delay(3_000L)
             val currentSettings = runCatching { repository.settings.first() }.getOrNull()
@@ -1521,22 +1545,6 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 .onFailure { showToast("Import failed: ${it.message ?: it.javaClass.simpleName}") }
         }
     }
-
-    // --- Incognito Auto-Shield + Secure Routing + Public Proxy Relay ---
-
-    @Volatile
-    private var lastBrowserSettings: BrowserSettings? = null
-
-    private val _incognitoShield = MutableStateFlow<IncognitoShield.ShieldPhase>(IncognitoShield.ShieldPhase.Idle)
-    val incognitoShieldState: StateFlow<IncognitoShield.ShieldPhase> = _incognitoShield.asStateFlow()
-
-    @Volatile
-    private var lastShieldedPrivateMode: Boolean? = null
-
-    @Volatile
-    private var cachedShieldWinner: IncognitoShield.BenchmarkWinner? = null
-
-    private var shieldJob: Job? = null
 
     /**
      * Incognito Auto-Shield: entering a private tab forces the strictest privacy posture and

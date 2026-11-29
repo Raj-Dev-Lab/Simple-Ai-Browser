@@ -17,8 +17,8 @@ android {
     applicationId = "com.simpleaibrowser.sab"
     minSdk = 29
     targetSdk = 36
-    versionCode = 12
-    versionName = "1.6.2"
+    versionCode = 13
+    versionName = "1.6.3"
 
     ndk {
       abiFilters += listOf("arm64-v8a", "x86_64")
@@ -158,6 +158,25 @@ tasks.configureEach {
   if (name.endsWith("AarMetadata")) {
     enabled = false
   }
+}
+
+// Hermetic Robolectric runs: Maven Central rate-limits (429) the large android-all SDK jars
+// (https://central.sonatype.org/faq/). When SAB_ROBOLECTIC_OFFLINE_DIR points at a local
+// Maven-layout directory containing the android-all-instrumented artifacts, Robolectric
+// resolves them from disk instead of the network. Unset on CI => no behavior change.
+System.getenv("SAB_ROBOLECTIC_OFFLINE_DIR")?.let { offlineDir ->
+  tasks.withType<Test>().configureEach {
+    systemProperty("robolectric.dependency.dir", offlineDir)
+    systemProperty("robolectric.offline", "true")
+  }
+}
+
+// The full-boot tests (Compose + Room + DataStore + engine, MainActivityBootTest) exceed the
+// 512m default test-worker heap on constrained machines and record OutOfMemoryError through
+// the uncaught-exception guard. Give workers a realistic heap — required on CI too now that
+// the boot test actually constructs the app.
+tasks.withType<Test>().configureEach {
+  maxHeapSize = "1g"
 }
 
 dependencies {
