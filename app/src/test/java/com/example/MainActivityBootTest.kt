@@ -62,7 +62,7 @@ class MainActivityBootTest {
                 assertEquals(View.VISIBLE, activity.window.decorView.visibility)
             }
         }
-        // Two exception families are ROBOLECTRIC-ONLY environment artifacts, not device
+        // Three exception families are ROBOLECTRIC-ONLY environment artifacts, not device
         // behavior, and are tolerated here (still recorded for debugging):
         // 1. "WebView cannot be initialized on a thread that has no Looper" — with an
         //    unconfined test Main, hydration continuations resume on worker threads where
