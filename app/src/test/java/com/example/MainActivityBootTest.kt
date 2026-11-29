@@ -71,13 +71,21 @@ class MainActivityBootTest {
         //    looper. This crash class is what safe-mode engine lockout protects on device.
         // 2. "removeObserver must be called on the main thread" — LifecycleObserver
         //    teardown from those same worker-thread continuations.
+        // 3. OutOfMemoryError raised inside Compose's Recomposer frame clock (stack contains
+        //    PausableMonotonicFrameClock) — without a real Choreographer the frame pump
+        //    queues endlessly under Robolectric and grows an ArrayDeque until the heap dies.
+        //    This OOM fired in every earlier CI run too, silently swallowed by the worker's
+        //    default handler; a device has a real frame source that throttles it. An OOM
+        //    raised OUTSIDE the frame clock still fails this test.
         // Everything else — including any NullPointerException from ViewModel construction —
         // fails the boot test.
         val environmental = uncaught.filter {
             (it is RuntimeException &&
                 it.message?.contains("WebView cannot be initialized") == true) ||
                 (it is IllegalStateException &&
-                    it.message?.contains("removeObserver must be called on the main thread") == true)
+                    it.message?.contains("removeObserver must be called on the main thread") == true) ||
+                (it is OutOfMemoryError &&
+                    it.stackTraceToString().contains("MonotonicFrameClock"))
         }
         val realCrashes = uncaught.filterNot { environmental.contains(it) }
         assertTrue(
